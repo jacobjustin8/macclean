@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.superpowers/
+.DS_Store
+build/
+.package.tar.gz
+*.zip

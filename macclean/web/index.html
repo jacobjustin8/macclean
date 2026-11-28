@@ -1,0 +1,919 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>macclean — Storage Cleanup</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --primary: #004AC6; --primary-c: #2563EB; --on-primary-c: #EEEFFF;
+    --secondary: #495C95;
+    --error: #BA1A1A; --on-error: #fff; --error-c: #FFDAD6; --on-error-c: #93000A;
+    --success-c: #DCFCE7; --on-success-c: #14532D;
+    --warning: #B45309; --warning-c: #FEF3C7; --on-warning-c: #78350F;
+    --surface: #FAF8FF; --s-lowest: #FFFFFF; --s-low: #F3F3FE; --s: #EDEDF9; --s-high: #E7E7F3;
+    --on-surface: #191B23; --on-surface-v: #434655; --outline: #737686; --outline-v: #C3C6D7;
+    --r-sm: 6px; --r: 8px; --r-md: 12px;
+    --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+    --display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+    --ease: cubic-bezier(0.2, 0, 0, 1);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --primary: #B4C5FF; --primary-c: #2563EB; --on-primary-c: #EEEFFF;
+      --secondary: #B4C5FF;
+      --error: #FFB4AB; --on-error: #690005; --error-c: #93000A; --on-error-c: #FFDAD6;
+      --success-c: #14532D; --on-success-c: #DCFCE7;
+      --warning: #F59E0B; --warning-c: #4A2C0A; --on-warning-c: #FEF3C7;
+      --surface: #11131B; --s-lowest: #0C0E16; --s-low: #191B23; --s: #1D1F27; --s-high: #282A32;
+      --on-surface: #E1E2ED; --on-surface-v: #C3C6D7; --outline: #8D90A0; --outline-v: #434655;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--surface); color: var(--on-surface); font: 14px/20px var(--sans);
+         -webkit-font-smoothing: antialiased; min-height: 100vh; display: flex; flex-direction: column; }
+  [hidden] { display: none !important; }
+  .num { font-variant-numeric: tabular-nums; }
+  .wrap { max-width: 1280px; margin: 0 auto; width: 100%; padding: 0 24px; }
+  .icon { width: 18px; height: 18px; flex-shrink: 0; fill: none; stroke: currentColor;
+          stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* header / footer */
+  header.top, footer.bar { position: sticky; z-index: 30; background: var(--s-lowest); }
+  header.top { top: 0; border-bottom: 1px solid var(--outline-v); }
+  footer.bar { bottom: 0; border-top: 1px solid var(--outline-v); }
+  .bar-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+            gap: 16px; padding-top: 12px; padding-bottom: 12px; }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .brand-mark { width: 32px; height: 32px; border-radius: var(--r); background: var(--primary-c);
+                color: var(--on-primary-c); display: grid; place-items: center; }
+  .brand { font: 600 18px/24px var(--display); }
+  .stats { display: flex; align-items: center; gap: 16px; color: var(--on-surface-v); }
+  .stats .k { font-size: 13px; color: var(--outline); margin-right: 4px; }
+  .stats .v { font-weight: 600; color: var(--on-surface); }
+  .stats .v.sel { color: var(--primary); }
+  .dot { color: var(--outline-v); }
+  .muted { font-size: 13px; line-height: 18px; color: var(--outline); }
+  .sub { font-size: 13px; line-height: 18px; color: var(--on-surface-v); }
+
+  /* buttons */
+  button { font: 600 14px/20px var(--sans); border-radius: var(--r); cursor: pointer;
+           display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px;
+           border: 1px solid transparent; transition: background-color 120ms ease-out, opacity 120ms ease-out; }
+  button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+  .btn-primary { background: var(--primary-c); color: var(--on-primary-c); }
+  .btn-primary:hover:not(:disabled) { background: var(--primary); }
+  .btn-secondary { background: var(--s-lowest); color: var(--on-surface); border-color: var(--outline-v); }
+  .btn-secondary:hover { background: var(--s-low); }
+  .btn-danger { background: var(--error); color: var(--on-error); }
+  .btn-danger:hover:not(:disabled) { opacity: .9; }
+  .btn-danger:disabled { background: var(--error-c); color: var(--on-error-c); cursor: not-allowed; }
+  .btn-primary:disabled { opacity: .5; cursor: default; }
+  .link { background: none; border: none; padding: 0; color: var(--primary); font-size: 12px;
+          line-height: 16px; font-weight: 500; }
+  .link:hover { text-decoration: underline; }
+  .link:disabled { color: var(--outline); text-decoration: none; cursor: default; }
+
+  /* layout */
+  main.wrap { flex: 1; padding-top: 24px; padding-bottom: 32px; display: flex; flex-direction: column; gap: 24px; }
+  .grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
+  .span8 { grid-column: span 8; } .span4 { grid-column: span 4; }
+  .span5 { grid-column: span 5; } .span7 { grid-column: span 7; }
+  .grid.top-align { align-items: start; }
+  @media (max-width: 1000px) { .span8, .span4, .span5, .span7 { grid-column: span 12; } }
+  .card { background: var(--s-lowest); border: 1px solid var(--outline-v); border-radius: var(--r-md); }
+  .pad { padding: 16px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; }
+  h1, h2 { margin: 0; }
+  .h-md { font: 600 18px/24px var(--display); }
+  .t-md { font: 600 15px/20px var(--display); }
+  .display { font: 700 36px/42px var(--display); letter-spacing: -0.5px; color: var(--primary); }
+
+  /* storage bar */
+  .meter { width: 100%; height: 12px; border-radius: 999px; background: var(--s-high);
+           overflow: hidden; display: flex; }
+  .meter > div { height: 100%; transition: width 180ms var(--ease); }
+  .m-sys { background: var(--secondary); } .m-rec { background: var(--primary-c); }
+  .legend .sw { width: 10px; height: 10px; border-radius: 999px; display: inline-block; }
+  .legend span.l { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--on-surface-v); }
+
+  /* badges */
+  .badge { display: inline-flex; align-items: center; padding: 0 8px; border-radius: 999px;
+           font-size: 12px; line-height: 18px; font-weight: 600; letter-spacing: .25px; }
+  .b-review { background: var(--warning-c); color: var(--on-warning-c); }
+  .b-safe { background: var(--success-c); color: var(--on-success-c); }
+  .b-neutral { background: var(--s); color: var(--on-surface-v); }
+
+  /* banner */
+  .banner { background: var(--warning-c); color: var(--on-warning-c); border-radius: var(--r-md);
+            padding: 12px 16px; }
+  .banner ol { margin: 6px 0 0 18px; padding: 0; }
+
+  /* group list */
+  .groups { display: flex; flex-direction: column; gap: 8px; }
+  .group { background: var(--s-lowest); border: 1px solid var(--outline-v); border-radius: var(--r);
+           padding: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+           cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out; }
+  .group:hover { background: var(--s-low); }
+  .group.active { background: var(--s-low); border-color: var(--primary); }
+  .group .gl { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .group .gsize { font: 600 15px/20px var(--display); }
+  .group.active .gsize { color: var(--primary); }
+  .group .gicon { color: var(--outline); }
+  .group .err { color: var(--error); font-size: 12px; }
+  input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(--primary-c); flex-shrink: 0; }
+
+  /* detail */
+  .detail { display: flex; flex-direction: column; overflow: hidden; }
+  .d-head { padding: 16px; border-bottom: 1px solid var(--outline-v); background: color-mix(in srgb, var(--s-low) 50%, transparent);
+            display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .d-tools { padding: 8px 16px; border-bottom: 1px solid var(--outline-v); display: flex; flex-wrap: wrap;
+             align-items: center; justify-content: space-between; gap: 8px; }
+  .d-tools label { display: inline-flex; align-items: center; gap: 8px; cursor: pointer;
+                   font-size: 12px; font-weight: 500; }
+  select { font: 500 12px/16px var(--sans); color: var(--on-surface); background: var(--s-lowest);
+           border: 1px solid var(--outline-v); border-radius: var(--r-sm); padding: 3px 6px; }
+  .items > * + * { border-top: 1px solid color-mix(in srgb, var(--outline-v) 60%, transparent); }
+  .item { padding: 12px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+          transition: background-color 120ms ease-out; }
+  label.item { cursor: pointer; }
+  .item:hover { background: color-mix(in srgb, var(--s-low) 50%, transparent); }
+  .item.dim { opacity: .6; }
+  .item .il { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .item .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .path { font: 500 12px/16px var(--mono); color: var(--on-surface-v); word-break: break-all; }
+  .item .why { font-size: 12px; line-height: 16px; color: var(--warning); }
+  .item .ir { display: flex; flex-direction: column; align-items: flex-end; flex-shrink: 0; gap: 2px; }
+  .item .isize { font-weight: 600; }
+  .set-head { padding: 8px 16px; font-size: 12px; font-weight: 600; color: var(--on-surface-v);
+              background: color-mix(in srgb, var(--s-low) 70%, transparent); }
+  .appicon { width: 32px; height: 32px; flex-shrink: 0; border-radius: 7px; object-fit: contain; }
+  .appicon-ph { width: 32px; height: 32px; flex-shrink: 0; display: grid; place-items: center; color: var(--outline); }
+  .kept { font-size: 11px; font-weight: 700; color: var(--on-success-c); background: var(--success-c);
+          border-radius: 999px; padding: 0 6px; }
+  .cmd { padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+  .cmd-box { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+             background: var(--s-low); border: 1px solid var(--outline-v); border-radius: var(--r); padding: 8px 12px; }
+  .cmd code { font: 500 12px/16px var(--mono); }
+  .cmd pre { margin: 0; white-space: pre-wrap; font: 12px/16px var(--mono); color: var(--on-surface-v);
+             max-height: 120px; overflow: auto; }
+  .more { padding: 12px 16px; }
+  .empty { padding: 48px 16px; text-align: center; color: var(--on-surface-v); }
+
+  /* dialogs */
+  dialog { border: 1px solid var(--outline-v); border-radius: var(--r-md); background: var(--s-lowest);
+           color: var(--on-surface); max-width: 560px; width: 92%; padding: 20px; }
+  dialog::backdrop { background: rgba(0,0,0,.35); }
+  dialog h3 { margin: 0 0 8px; font: 600 18px/24px var(--display); }
+  .actions { display: flex; gap: 12px; justify-content: flex-end; margin-top: 16px; }
+  .results { max-height: 240px; overflow: auto; padding-left: 18px; color: var(--error); font-size: 13px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-drive" viewBox="0 0 24 24"><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M5 13l2.5-8h9L19 13"/><path d="M16 16.5h.01M13 16.5h.01"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+    <symbol id="i-cached" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3L20 9"/><path d="M20 4v5h-5"/><path d="M20 12a8 8 0 0 1-14 5.3L4 15"/><path d="M4 20v-5h5"/></symbol>
+    <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/></symbol>
+    <symbol id="i-folder-off" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9.5 11l5 5M14.5 11l-5 5"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5h.01"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+    <symbol id="i-screenshot" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4M7 9V8h1M17 9V8h-1M7 13v1h1M17 13v1h-1"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-apps" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></symbol>
+  </defs>
+</svg>
+<svg id="icon-tpl" class="icon" hidden aria-hidden="true"><use href=""/></svg>
+
+<header class="top">
+  <div class="wrap bar-in">
+    <div class="row" style="gap:24px">
+      <div class="row">
+        <div class="brand-mark"><svg class="icon"><use href="#i-drive"/></svg></div>
+        <span class="brand">macclean</span>
+      </div>
+      <div class="stats num">
+        <span><span class="k">Disk</span><span class="v" id="h-total">–</span></span>
+        <span class="dot">·</span>
+        <span><span class="k">Free</span><span class="v" id="h-free">–</span></span>
+        <span class="dot">·</span>
+        <span><span class="k">Selected</span><span class="v sel" id="h-sel">0 B</span></span>
+      </div>
+    </div>
+    <div class="row" style="gap:16px">
+      <span class="muted num" id="scan-status"></span>
+      <button class="btn-primary" id="scan-btn" type="button">
+        <svg class="icon"><use href="#i-refresh"/></svg><span id="scan-label">Scan</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="banner" id="stale" hidden>
+    <b>This page belongs to an earlier run of macclean.</b> Each run creates a new secret key, and this tab doesn't have it.
+    Close this tab and use the tab macclean opened, or copy the full link printed in Terminal (it ends in <code>?t=…</code>).
+  </div>
+  <div class="banner" id="fda" hidden>
+    <b>Full Disk Access is off</b>, so some items (like iPhone backups) can't be seen.
+    <ol>
+      <li>Open System Settings → Privacy &amp; Security → Full Disk Access (the button below takes you there).</li>
+      <li id="fda-step2">Turn it on for the app you ran macclean from (for example Terminal).</li>
+      <li id="fda-step3">Quit and reopen that app, run macclean again, and scan.</li>
+    </ol>
+    <button class="btn-primary" id="fda-open" type="button" style="margin-top:10px">Open Full Disk Access settings</button>
+  </div>
+
+  <section class="grid" aria-label="Storage breakdown">
+    <article class="card pad span8">
+      <div class="row" style="justify-content:space-between">
+        <div class="row">
+          <h1 class="h-md" id="vol-name">Your disk</h1>
+          <span class="sub num" id="vol-size"></span>
+        </div>
+        <span class="sub num"><strong id="c-free" style="color:var(--on-surface)">–</strong> free of <span id="c-total">–</span></span>
+      </div>
+      <div style="display:flex; flex-direction:column; gap:8px">
+        <div class="meter" role="img" id="meter" aria-label="Disk usage">
+          <div class="m-sys" id="m-sys" style="width:0"></div>
+          <div class="m-rec" id="m-rec" style="width:0"></div>
+        </div>
+        <div class="row" style="justify-content:space-between; gap:12px">
+          <div class="row legend num" style="gap:16px">
+            <span class="row" style="gap:4px"><i class="sw m-sys"></i><span class="l" id="lg-sys">Apps &amp; System · –</span></span>
+            <span class="row" style="gap:4px"><i class="sw m-rec"></i><span class="l" id="lg-rec" style="color:var(--on-surface)">Reclaimable · –</span></span>
+            <span class="row" style="gap:4px"><i class="sw" style="background:var(--outline-v)"></i><span class="l" id="lg-free">Free · –</span></span>
+            <span class="l" id="lg-avail" hidden title="What macOS shows as available: free space plus purgeable space (local Time Machine snapshots, iCloud files kept on this Mac, caches) that macOS clears by itself when it needs room."></span>
+          </div>
+          <span class="muted">Nothing is deleted until you empty the Trash</span>
+        </div>
+      </div>
+    </article>
+
+    <article class="card pad span4">
+      <div class="row" style="justify-content:space-between">
+        <span class="t-md">Reclaimable space</span>
+        <span class="badge b-neutral num" id="r-groups">–</span>
+      </div>
+      <div class="row">
+        <span class="display num" id="r-size">–</span>
+        <span class="sub num" id="r-items"></span>
+      </div>
+      <p class="sub" style="margin:0" id="r-hint">Click Scan to look for space you can free up. Scanning only reads — nothing changes until you choose items and confirm.</p>
+    </article>
+  </section>
+
+  <section class="grid top-align" aria-label="Scan groups and file inspector" id="workspace" hidden>
+    <div class="span5" style="display:flex; flex-direction:column; gap:8px">
+      <div class="row" style="justify-content:space-between; padding:0 4px">
+        <h2 class="t-md">Scan groups</h2>
+        <button class="link" id="select-safe" type="button"></button>
+      </div>
+      <div class="groups" id="groups" role="listbox" aria-label="Cleanup categories"></div>
+    </div>
+
+    <div class="card detail span7">
+      <div class="d-head">
+        <div style="display:flex; flex-direction:column; gap:4px; min-width:0">
+          <div class="row"><h2 class="h-md" id="d-title"></h2><span id="d-badge"></span></div>
+          <p class="sub" style="margin:0" id="d-desc"></p>
+          <p class="sub" style="margin:0; color:var(--error)" id="d-err" hidden></p>
+        </div>
+        <span class="h-md num" id="d-size"></span>
+      </div>
+      <div class="d-tools" id="d-tools">
+        <label id="d-all-wrap"><input type="checkbox" id="d-all"><span>Select all in this group</span></label>
+        <div class="row" style="gap:12px">
+          <span class="muted num" id="d-count"></span>
+          <select id="d-sort" aria-label="Sort items"></select>
+        </div>
+      </div>
+      <div class="items" id="d-items"></div>
+    </div>
+  </section>
+</main>
+
+<footer class="bar">
+  <div class="wrap bar-in">
+    <div class="row" style="gap:12px">
+      <span class="t-md num" id="f-sel">Selected: 0 items, 0 B</span>
+      <span class="sub">Space is freed after you empty the Trash.</span>
+    </div>
+    <div class="row" style="gap:12px">
+      <button class="btn-secondary" id="clear-btn" type="button">Clear selection</button>
+      <button class="btn-danger" id="trash-btn" type="button" disabled>
+        <svg class="icon"><use href="#i-trash"/></svg>Move to Trash
+      </button>
+    </div>
+  </div>
+</footer>
+
+<dialog id="confirm">
+  <h3>Move to Trash?</h3>
+  <p id="confirm-text"></p>
+  <p class="sub">You can put items back from the Trash until you empty it.</p>
+  <div class="actions">
+    <button class="btn-secondary" id="confirm-no" type="button">Cancel</button>
+    <button class="btn-danger" id="confirm-yes" type="button"><svg class="icon"><use href="#i-trash"/></svg>Move to Trash</button>
+  </div>
+</dialog>
+
+<dialog id="appdata">
+  <h3 id="ad-title"></h3>
+  <p class="sub" id="ad-text"></p>
+  <p style="margin:12px 0 4px"><b>Also remove their data?</b> macclean found <span id="ad-summary"></span>:</p>
+  <div id="ad-list" style="max-height:320px; overflow:auto; border:1px solid var(--outline-v); border-radius:var(--r)"></div>
+  <p class="sub">If you keep it, it stays in the lists (under Leftovers or Caches) so you can remove it later.</p>
+  <div class="actions">
+    <button class="btn-secondary" id="ad-keep" type="button">Keep the data</button>
+    <button class="btn-danger" id="ad-go" type="button"><svg class="icon"><use href="#i-trash"/></svg>Move these to Trash</button>
+  </div>
+</dialog>
+
+<dialog id="done">
+  <h3 id="done-title"></h3>
+  <p id="done-text"></p>
+  <ul class="results" id="done-list"></ul>
+  <div class="actions"><button class="btn-primary" id="done-ok" type="button">OK</button></div>
+</dialog>
+
+<script>
+"use strict";
+// ---- token -----------------------------------------------------------------
+const params = new URLSearchParams(location.search);
+let TOKEN = params.get("t");
+try { if (TOKEN) sessionStorage.setItem("mc-token", TOKEN); else TOKEN = sessionStorage.getItem("mc-token"); } catch (e) {}
+history.replaceState(null, "", "/");
+
+// ---- group presentation ------------------------------------------------------
+const GROUP_INFO = {
+  caches:        { icon: "i-cached",     safety: "safe",   desc: "App caches in ~/Library/Caches. Apps rebuild them when needed. Caches of apps that are open are skipped until you quit them." },
+  logs:          { icon: "i-doc",        safety: "safe",   desc: "Log files your apps wrote to ~/Library/Logs." },
+  leftovers:     { icon: "i-folder-off", safety: "review", desc: "Data in ~/Library whose bundle ID matches no installed app. Check each one before removing." },
+  leftovers_low: { icon: "i-help",       safety: "review", desc: "Folders whose name matches no installed app, or that belong to a company whose other apps you still have. Verify before removing." },
+  downloads:     { icon: "i-download",   safety: "",       desc: "Items in ~/Downloads added more than 90 days ago. Look over installers and archives before removing." },
+  screenshots:   { icon: "i-screenshot", safety: "",       desc: "Screenshots and screen recordings older than 30 days." },
+  duplicates:    { icon: "i-copy",       safety: "",       desc: "Files of 1 MB or more with identical contents in Documents, Desktop and Downloads. You choose which copies to remove — the last copy of each file is always kept." },
+  installers:    { icon: "i-box",        safety: "",       desc: "“Install macOS” apps. They can be downloaded again from Apple. Moving one may ask for your password." },
+  unused_apps:   { icon: "i-apps",       safety: "review", desc: "Apps you haven't opened in more than 6 months. Apps that start by themselves (menu-bar tools, login items) can look unused — check before removing. After removing an app, macclean offers to remove its data too." },
+  backups:       { icon: "i-phone",      safety: "review", desc: "Local iPhone and iPad backups. Keep at least one recent backup (here or in iCloud)." },
+  developer:     { icon: "i-terminal",   safety: "safe",   desc: "Xcode build data, simulator caches, and Homebrew and npm download caches. They're rebuilt when needed. Xcode Archives are marked for review." },
+  all_apps:      { icon: "i-apps",       safety: "review", desc: "Every app on your Mac with its size, largest first. Apps that are part of macOS, or open right now, can't be ticked. Removing an app works like Unused apps, and macclean then offers to remove its data. These aren't counted as reclaimable space." },
+  devcommands:   { icon: "i-code",       safety: "cli",    desc: "Cleanup commands for developer tools. macclean never runs these — copy one and run it in Terminal if you want." },
+};
+const SAFE_CATS = ["caches", "logs", "developer"];
+const NOT_RECLAIMABLE = ["devcommands", "all_apps"];   // listed, but not counted as space to free
+const PAGE = 200;
+
+const state = { summary: null, results: null, active: null, selected: new Map(), shown: {}, sort: {} };
+const $ = (id) => document.getElementById(id);
+
+// ---- helpers -----------------------------------------------------------------
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") e.className = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v === true) e.setAttribute(k, "");
+    else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  for (const kid of kids) if (kid != null) e.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  return e;
+}
+function icon(id, extraClass) {
+  const s = $("icon-tpl").cloneNode(true);
+  s.removeAttribute("id");
+  s.removeAttribute("hidden");
+  s.setAttribute("class", "icon" + (extraClass ? " " + extraClass : ""));
+  s.firstElementChild.setAttribute("href", "#" + id);
+  return s;
+}
+function human(n) {  // decimal units, same as Finder
+  if (!n) return "0 B";
+  const u = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (n >= 1000 && i < u.length - 1) { n /= 1000; i++; }
+  return (i === 0 ? n : n.toFixed(n < 10 ? 1 : 0)) + " " + u[i];
+}
+function day(ts) {
+  if (!ts) return "";
+  const d = new Date(ts * 1000), now = new Date();
+  const opts = { month: "short", day: "numeric" };
+  if (d.getFullYear() !== now.getFullYear()) opts.year = "numeric";
+  return d.toLocaleDateString(undefined, opts);
+}
+function shortPath(p) {
+  if (!p) return "";
+  const m = p.match(/^(\/Users\/[^/]+)(\/.*)?$/);
+  return m ? "~" + (m[2] || "") : p;
+}
+function plural(n, word) { return n.toLocaleString() + " " + word + (n === 1 ? "" : "s"); }
+function badge(safety) {
+  if (safety === "review") return el("span", { class: "badge b-review" }, "Review");
+  if (safety === "safe") return el("span", { class: "badge b-safe" }, "Safe");
+  if (safety === "cli") return el("span", { class: "badge b-neutral" }, "Run yourself");
+  return null;
+}
+function groupSize(c) {   // "All apps" shows the size of every app; other groups what can be freed
+  return c.key === "all_apps" ? c.items.reduce((s, i) => s + i.size, 0) : c.size;
+}
+function allItems() { return state.results ? state.results.categories.flatMap((c) => c.items) : []; }
+function selectedUnique() {   // one entry per file, even if it's listed in two groups
+  const m = new Map();
+  for (const it of state.selected.values()) m.set(it.path || it.id, it);
+  return Array.from(m.values());
+}
+function selectable(it) { return it.category !== "devcommands" && !(it.extra && it.extra.blocked) && !dupLocked(it); }
+function countable(it) { return it.category !== "devcommands" && !(it.extra && it.extra.blocked); }
+
+// Duplicates: you choose which copies go. The last unticked copy of a file locks so one always stays.
+function dupSet(it) {
+  const c = state.results && state.results.categories.find((k) => k.key === "duplicates");
+  return c ? c.items.filter((i) => i.group === it.group) : [it];
+}
+function dupLocked(it) {
+  if (it.category !== "duplicates" || state.selected.has(it.id)) return false;
+  return dupSet(it).filter((i) => !state.selected.has(i.id)).length <= 1;
+}
+function dupReclaimable(c) {   // every copy but one in each set
+  const sets = new Map();
+  for (const i of c.items) sets.set(i.group, (sets.get(i.group) || []).concat(i));
+  let total = 0;
+  for (const list of sets.values()) if (list.length > 1) total += list[0].size * (list.length - 1);
+  return total;
+}
+
+async function api(method, path, body) {
+  const r = await fetch(path, {
+    method, headers: { "X-Macclean-Token": TOKEN || "", "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  let data = null;
+  try { data = await r.json(); } catch (e) {}
+  if (r.status === 403 && data && data.error === "bad token") {
+    $("stale").hidden = false;
+    $("scan-btn").disabled = true;
+    throw new Error("This tab is from an earlier run of macclean");
+  }
+  if (!r.ok) throw new Error((data && data.error) || ("HTTP " + r.status));
+  return data;
+}
+
+// ---- summary / storage card ----------------------------------------------------
+async function loadSummary() {
+  try { state.summary = await api("GET", "/api/summary"); }
+  catch (e) { $("scan-status").textContent = "Can't reach macclean: " + e.message; return; }
+  renderStorage();
+}
+function reclaimable() {
+  if (!state.results) return null;
+  return state.results.categories.filter((c) => !NOT_RECLAIMABLE.includes(c.key)).reduce((s, c) => s + c.size, 0);
+}
+function renderStorage() {
+  const s = state.summary;
+  if (!s) return;
+  if (s.in_app) {
+    $("fda-step2").textContent = "Turn it on for macclean (click + and choose macclean in Applications if it isn't listed).";
+    $("fda-step3").textContent = "Quit macclean (⌘Q), open it again, and scan.";
+  }
+  $("h-total").textContent = human(s.total);
+  $("h-free").textContent = human(s.free);
+  $("vol-name").textContent = s.volume || "Your disk";
+  $("vol-size").textContent = human(s.total) + " volume";
+  $("c-free").textContent = human(s.free);
+  $("c-total").textContent = human(s.total);
+  const rec = Math.min(reclaimable() || 0, s.used);
+  const sys = Math.max(s.used - rec, 0);
+  const pct = (n) => (s.total ? (n / s.total) * 100 : 0);
+  $("m-sys").style.width = pct(sys) + "%";
+  $("m-rec").style.width = (rec > 0 ? Math.max(pct(rec), 0.6) : 0) + "%";
+  $("lg-sys").textContent = "Apps & System · " + human(sys);
+  $("lg-rec").textContent = "Reclaimable · " + (state.results ? human(rec) : "scan to find out");
+  $("lg-free").textContent = "Free · " + human(s.free);
+  $("meter").setAttribute("aria-label", "Disk usage: " + human(sys) + " apps and system, " + human(rec) + " reclaimable, " + human(s.free) + " free");
+  if (s.available && s.available > s.free) {
+    $("lg-avail").textContent = "Available incl. purgeable · " + human(s.available);
+    $("lg-avail").hidden = false;
+  } else {
+    $("lg-avail").hidden = true;
+  }
+}
+
+// ---- scanning --------------------------------------------------------------------
+async function scan() {
+  $("scan-btn").disabled = true;
+  state.selected.clear();
+  updateSelection();
+  try { await api("POST", "/api/scan"); }
+  catch (e) {
+    if (!/already running/.test(e.message)) { $("scan-status").textContent = e.message; $("scan-btn").disabled = false; return; }
+  }
+  for (;;) {
+    let p;
+    try { p = await api("GET", "/api/scan/status"); }
+    catch (e) { $("scan-status").textContent = e.message; $("scan-btn").disabled = false; return; }
+    if (p.state === "done") break;
+    if (p.state === "error") { $("scan-status").textContent = "Scan failed"; $("scan-btn").disabled = false; return; }
+    $("scan-status").textContent = "Scanning" + (p.current ? " " + p.current : "") + "… " + p.done.length + "/11";
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  state.results = await api("GET", "/api/results");
+  state.shown = {};
+  $("scan-status").textContent = "Scanned " + new Date(state.results.finished_at * 1000).toLocaleTimeString();
+  $("scan-btn").disabled = false;
+  $("scan-label").textContent = "Scan again";
+  $("fda").hidden = state.results.fda_ok;
+  const visible = visibleGroups();
+  if (!visible.some((c) => c.key === state.active)) state.active = visible.length ? visible[0].key : null;
+  renderAll();
+  loadSummary();
+}
+
+function visibleGroups() {
+  return state.results ? state.results.categories.filter((c) => c.count || c.error) : [];
+}
+
+// ---- rendering -------------------------------------------------------------------
+function renderAll() {
+  renderStorage();
+  renderReclaimCard();
+  renderGroups();
+  renderDetail();
+  updateSelection();
+}
+
+function renderReclaimCard() {
+  const groups = visibleGroups().filter((c) => !NOT_RECLAIMABLE.includes(c.key));
+  $("workspace").hidden = !state.results;
+  if (!state.results) return;
+  const items = groups.reduce((s, c) => s + c.items.filter(countable).length, 0);
+  $("r-size").textContent = human(reclaimable());
+  $("r-groups").textContent = plural(groups.length, "group");
+  $("r-items").textContent = items ? "across " + plural(items, "item") : "";
+  $("r-hint").textContent = groups.length
+    ? "Pick a group to look through its files, or tick a whole group. Nothing is selected until you choose."
+    : "Nothing to clean up was found. Nice.";
+  const safeSize = safeItems().reduce((s, i) => s + i.size, 0);
+  $("select-safe").textContent = "Select safe caches & logs (" + human(safeSize) + ")";
+  $("select-safe").disabled = safeSize === 0;
+  $("select-safe").title = "Selects caches, logs and developer caches — skips anything marked Review and caches of open apps.";
+}
+
+function safeItems() {
+  if (!state.results) return [];
+  return state.results.categories.filter((c) => SAFE_CATS.includes(c.key))
+    .flatMap((c) => c.items.filter((i) => selectable(i) && !i.review));
+}
+
+function groupCheckState(c) {
+  const sel = c.items.filter(selectable);
+  const n = sel.filter((i) => state.selected.has(i.id)).length;
+  return { all: sel.length > 0 && n === sel.length, some: n > 0 && n < sel.length, none: sel.length === 0 };
+}
+
+function renderGroups() {
+  const list = $("groups");
+  list.replaceChildren();
+  for (const c of visibleGroups()) {
+    const info = GROUP_INFO[c.key] || {};
+    const active = c.key === state.active;
+    let lead;
+    if (c.key === "devcommands") lead = icon("i-terminal", "gicon");
+    else if (c.key === "all_apps") lead = icon("i-apps", "gicon");
+    else if (c.key === "duplicates") lead = icon("i-copy", "gicon");
+    else {
+      const st = groupCheckState(c);
+      lead = el("input", { type: "checkbox", "aria-label": "Select all in " + c.title, disabled: st.none,
+        onclick: (ev) => ev.stopPropagation(),
+        onchange: (ev) => { for (const it of c.items) toggle(it, ev.target.checked); renderAll(); } });
+      lead.checked = st.all;
+      lead.indeterminate = st.some;
+    }
+    const row = el("div", { class: "group" + (active ? " active" : ""), role: "option", "aria-selected": String(active), tabindex: "0",
+        onclick: () => { state.active = c.key; renderGroups(); renderDetail(); },
+        onkeydown: (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); state.active = c.key; renderGroups(); renderDetail(); } } },
+      el("div", { class: "gl" }, lead,
+        el("div", { style: "min-width:0; display:flex; flex-direction:column" },
+          el("div", { class: "row" }, el("span", { class: "t-md" }, c.title), info.safety === "review" ? badge("review") : null),
+          el("span", { class: "sub num" }, plural(c.count, c.key === "devcommands" ? "command" : c.key === "all_apps" ? "app" : "item")),
+          c.error ? el("span", { class: "err" }, "Couldn't fully scan this group") : null)),
+      el("div", { class: "row", style: "flex-shrink:0" },
+        el("span", { class: "gsize num" }, c.key === "devcommands" ? "Terminal" : human(groupSize(c))),
+        icon("i-chevron", "gicon")));
+    list.append(row);
+  }
+}
+
+function renderDetail() {
+  const c = visibleGroups().find((g) => g.key === state.active);
+  const box = $("d-items");
+  box.replaceChildren();
+  if (!c) { $("d-title").textContent = ""; $("d-tools").hidden = true; return; }
+  const info = GROUP_INFO[c.key] || {};
+  $("d-title").textContent = c.title;
+  $("d-badge").replaceChildren(...[badge(info.safety)].filter(Boolean));
+  $("d-desc").textContent = info.desc || "";
+  $("d-err").hidden = !c.error;
+  $("d-err").textContent = c.error ? "This group couldn't be fully scanned: " + c.error : "";
+  $("d-size").textContent = c.key === "devcommands" ? "" : human(groupSize(c));
+  $("d-tools").hidden = false;
+
+  if (c.key === "devcommands") {
+    $("d-all-wrap").hidden = true;
+    $("d-sort").hidden = true;
+    $("d-count").textContent = plural(c.items.length, "command");
+    for (const it of c.items) {
+      const btn = el("button", { class: "link", type: "button", onclick: (ev) => copy(it.extra.command, ev.currentTarget) }, "Copy");
+      box.append(el("div", { class: "cmd" },
+        el("span", { class: "t-md" }, it.label),
+        el("div", { class: "cmd-box" }, el("code", {}, it.extra.command), btn),
+        it.why ? el("pre", {}, it.why) : null));
+    }
+    return;
+  }
+
+  $("d-all-wrap").hidden = c.key === "all_apps" || c.key === "duplicates";   // ticked one by one
+  $("d-sort").hidden = false;
+  const st = groupCheckState(c);
+  $("d-all").disabled = st.none;
+  $("d-all").checked = st.all;
+  $("d-all").indeterminate = st.some;
+
+  const sort = $("d-sort");
+  const how = state.sort[c.key] || (c.key === "duplicates" ? "group" : "size");
+  const opts = [["size", "Largest first"], ["date", "Oldest first"], ["name", "Name"]];
+  if (c.key === "duplicates") opts.push(["group", "By duplicate set"]);
+  sort.replaceChildren(...opts.map(([v, t]) => { const o = el("option", { value: v }, t); o.selected = v === how; return o; }));
+
+  const items = sortItems(c.items, how);
+  const limit = state.shown[c.key] || PAGE;
+  $("d-count").textContent = "Showing " + Math.min(limit, items.length).toLocaleString() + " of " + plural(items.length, "item");
+  let lastSet = null, setNo = 0;
+  for (const it of items.slice(0, limit)) {
+    if (c.key === "duplicates" && how === "group" && it.group !== lastSet) {
+      lastSet = it.group; setNo++;
+      const n = dupSet(it).length;
+      box.append(el("div", { class: "set-head" },
+        "Set " + setNo + " · " + n + " identical copies · " + human(it.size) + " each — tick the copies to remove"));
+    }
+    box.append(itemRow(it));
+  }
+  if (items.length > limit) {
+    box.append(el("div", { class: "more" }, el("button", { class: "btn-secondary", type: "button",
+      onclick: () => { state.shown[c.key] = limit + PAGE; renderDetail(); } },
+      "Show " + Math.min(PAGE, items.length - limit) + " more")));
+  }
+}
+
+function sortItems(items, how) {
+  const a = items.slice();
+  if (how === "date") a.sort((x, y) => (x.date || 0) - (y.date || 0));
+  else if (how === "name") a.sort((x, y) => x.label.localeCompare(y.label));
+  else if (how === "group") a.sort((x, y) => x.group.localeCompare(y.group) || x.path.localeCompare(y.path));
+  else a.sort((x, y) => y.size - x.size);
+  return a;
+}
+
+// ---- app icons: fetched with the token, at most 4 at a time, cached per app ----------------
+const APP_CATS = ["all_apps", "unused_apps"];
+const iconURLs = new Map();      // app path -> object URL, or null if there's no icon
+const iconWaiters = new Map();   // app path -> [img elements waiting]
+const iconQueue = [];
+let iconActive = 0;
+function appIcon(it) {
+  const ph = el("span", { class: "appicon-ph" }, icon("i-apps"));
+  if (iconURLs.has(it.path)) {
+    const url = iconURLs.get(it.path);
+    return url ? el("img", { class: "appicon", src: url, alt: "" }) : ph;
+  }
+  const img = el("img", { class: "appicon", alt: "", hidden: true });
+  const wrap = el("span", { style: "display:contents" }, img, ph);
+  if (!iconWaiters.has(it.path)) { iconWaiters.set(it.path, []); iconQueue.push(it); }
+  iconWaiters.get(it.path).push([img, ph]);
+  pumpIcons();
+  return wrap;
+}
+function pumpIcons() {
+  while (iconActive < 4 && iconQueue.length) {
+    const it = iconQueue.shift();
+    iconActive++;
+    fetch("/api/icon?id=" + encodeURIComponent(it.id), { headers: { "X-Macclean-Token": TOKEN || "" } })
+      .then((r) => (r.ok ? r.blob() : null))
+      .catch(() => null)
+      .then((blob) => {
+        const url = blob ? URL.createObjectURL(blob) : null;
+        iconURLs.set(it.path, url);
+        for (const [img, ph] of iconWaiters.get(it.path) || []) {
+          if (url) { img.src = url; img.hidden = false; ph.remove(); }
+        }
+        iconWaiters.delete(it.path);
+        iconActive--;
+        pumpIcons();
+      });
+  }
+}
+
+function itemRow(it) {
+  const blocked = it.extra && it.extra.blocked;
+  const locked = dupLocked(it);
+  const lead = el("input", { type: "checkbox", disabled: !!blocked || locked, "aria-label": "Select " + it.label,
+    title: locked ? "The last copy of a file is always kept" : null });
+  lead.checked = state.selected.has(it.id);
+  lead.addEventListener("change", () => {
+    toggle(it, lead.checked);
+    renderGroups(); updateSelection();
+    if (it.category === "duplicates") renderDetail(); else refreshDetailHeader();
+  });
+  const reveal = el("button", { class: "link", type: "button",
+    onclick: (ev) => { ev.preventDefault(); ev.stopPropagation(); revealItem(it); } }, "Show in Finder");
+  return el(blocked || locked ? "div" : "label", { class: "item" + (blocked ? " dim" : "") },
+    el("div", { class: "il" }, lead, APP_CATS.includes(it.category) ? appIcon(it) : null,
+      el("div", { style: "min-width:0; display:flex; flex-direction:column" },
+        el("div", { class: "row", style: "gap:6px; flex-wrap:nowrap; min-width:0" },
+          el("span", { class: "name", title: it.label }, it.label),
+          locked ? el("span", { class: "kept", title: "The last copy of a file is always kept" }, "KEPT") : null),
+        el("span", { class: "path" }, shortPath(it.path)),
+        it.why && it.category !== "duplicates" ? el("span", { class: "why" }, it.why) : null,
+        blocked && blocked !== it.why ? el("span", { class: "why" }, blocked) : null)),
+    el("div", { class: "ir" },
+      el("span", { class: "isize num" }, human(it.size)),
+      el("span", { class: "muted num" }, day(it.date)),
+      reveal));
+}
+
+function refreshDetailHeader() {
+  const c = visibleGroups().find((g) => g.key === state.active);
+  if (!c || c.key === "devcommands") return;
+  const st = groupCheckState(c);
+  $("d-all").checked = st.all;
+  $("d-all").indeterminate = st.some;
+}
+
+// ---- selection ---------------------------------------------------------------------
+function toggle(it, on) {
+  // An app can be listed in both "Unused apps" and "All apps": keep them ticked together.
+  const same = it.path ? allItems().filter((x) => x.path === it.path) : [it];
+  for (const x of same) {
+    if (on && selectable(x)) state.selected.set(x.id, x); else state.selected.delete(x.id);
+  }
+}
+function updateSelection() {
+  const uniq = selectedUnique();
+  const size = uniq.reduce((s, it) => s + it.size, 0);
+  $("h-sel").textContent = human(size);
+  $("f-sel").textContent = "Selected: " + plural(uniq.length, "item") + ", " + human(size);
+  $("trash-btn").disabled = state.selected.size === 0;
+}
+
+// ---- actions -----------------------------------------------------------------------
+async function revealItem(it) {
+  try { await api("POST", "/api/reveal", { id: it.id }); } catch (e) { info("Couldn't show it", e.message); }
+}
+async function copy(text, btn) {
+  try {
+    const bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.copy;
+    if (bridge) bridge.postMessage(String(text));  // inside the macclean app window
+    else await navigator.clipboard.writeText(text);
+    btn.textContent = "Copied";
+  }
+  catch (e) { btn.textContent = "Copy failed — select the text"; }
+  setTimeout(() => { btn.textContent = "Copy"; }, 1500);
+}
+function askTrash() {
+  let size = 0, review = 0;
+  const uniq = selectedUnique();
+  for (const it of uniq) { size += it.size; if (it.review) review++; }
+  $("confirm-text").textContent = "Move " + plural(uniq.length, "item") + " (" + human(size) + ") to the Trash?" +
+    (review ? " " + review + " of them " + (review === 1 ? "is" : "are") + " marked Review — make sure you don't need them." : "");
+  $("confirm").showModal();
+}
+async function trashIds(ids) {
+  const out = await api("POST", "/api/trash", { ids });
+  const okIds = new Set(out.results.filter((r) => r.ok).map((r) => r.id));
+  const okPaths = new Set(out.results.filter((r) => r.ok && r.path).map((r) => r.path));
+  for (const c of state.results.categories) {
+    for (const i of c.items) if (okPaths.has(i.path)) okIds.add(i.id);
+    c.items = c.items.filter((i) => !okIds.has(i.id));
+  }
+  for (const id of okIds) state.selected.delete(id);
+  for (const group of out.related || []) {
+    for (const it of group.items) {
+      const c = state.results.categories.find((k) => k.key === it.category);
+      if (c && !c.items.some((i) => i.id === it.id)) c.items.push(it);
+    }
+  }
+  for (const c of state.results.categories) {
+    c.count = c.items.length;
+    c.size = c.key === "duplicates" ? dupReclaimable(c) : c.items.filter(countable).reduce((s, i) => s + i.size, 0);
+  }
+  const vis = visibleGroups();
+  if (!vis.some((c) => c.key === state.active)) state.active = vis.length ? vis[0].key : null;
+  renderAll();
+  loadSummary();
+  return out;
+}
+
+function resultText(out) {
+  const once = (list) => Array.from(new Map(list.map((r) => [r.path || r.id, r])).values());  // one per file
+  const ok = once(out.results.filter((r) => r.ok)), bad = once(out.results.filter((r) => !r.ok));
+  const fallback = ok.filter((r) => r.method === "trash-folder").length;
+  return {
+    title: ok.length + " moved to the Trash" + (bad.length ? ", " + bad.length + " skipped" : ""),
+    text: human(out.freed_pending) + " will be freed when you empty the Trash." +
+      (fallback ? " " + fallback + " item(s) were moved without Finder, so “Put Back” isn't available for them." : ""),
+    bad,
+  };
+}
+
+function showDone(out) {
+  const r = resultText(out);
+  $("done-title").textContent = r.title;
+  $("done-text").textContent = r.text;
+  $("done-list").replaceChildren(...r.bad.map((b) => el("li", {}, (shortPath(b.path) || b.id) + " — " + b.error)));
+  $("done").showModal();
+}
+
+async function doTrash() {
+  $("confirm").close();
+  $("trash-btn").disabled = true;
+  let out;
+  try { out = await trashIds(Array.from(state.selected.keys())); }
+  catch (e) { info("Nothing was moved", e.message); updateSelection(); return; }
+  if (out.related && out.related.length) showAppData(out);
+  else showDone(out);
+}
+
+function showAppData(out) {
+  const r = resultText(out);
+  $("ad-title").textContent = r.title;
+  $("ad-text").textContent = r.text;
+  const list = $("ad-list");
+  list.replaceChildren();
+  let n = 0, size = 0;
+  const boxes = [];
+  for (const group of out.related) {
+    list.append(el("div", { class: "item", style: "background:var(--s-low)" }, el("span", { class: "t-md" }, group.app)));
+    const ordered = group.items.slice().sort((a, b) =>
+      (!!(b.extra && b.extra.preselect) - !!(a.extra && a.extra.preselect)) || b.size - a.size);
+    for (const it of ordered) {
+      n++; size += it.size;
+      const cb = el("input", { type: "checkbox", "aria-label": "Remove " + it.label });
+      cb.checked = !!(it.extra && it.extra.preselect);
+      boxes.push([cb, it]);
+      list.append(el("label", { class: "item" },
+        el("div", { class: "il" }, cb,
+          el("div", { style: "min-width:0; display:flex; flex-direction:column" },
+            el("span", { class: "name", title: it.label }, it.label),
+            el("span", { class: "path" }, shortPath(it.path)),
+            it.extra && !it.extra.preselect ? el("span", { class: "why" }, it.why) : null)),
+        el("div", { class: "ir" }, el("span", { class: "isize num" }, human(it.size)))));
+    }
+  }
+  $("ad-summary").textContent = plural(n, "item") + ", " + human(size);
+  $("ad-keep").onclick = () => { $("appdata").close(); };
+  $("ad-go").onclick = async () => {
+    const ids = boxes.filter(([cb]) => cb.checked).map(([, it]) => it.id);
+    $("appdata").close();
+    if (!ids.length) return;
+    try { showDone(await trashIds(ids)); }
+    catch (e) { info("Nothing was moved", e.message); }
+  };
+  $("appdata").showModal();
+}
+
+function info(title, text) {
+  $("done-title").textContent = title; $("done-text").textContent = text; $("done-list").replaceChildren(); $("done").showModal();
+}
+
+// ---- wiring --------------------------------------------------------------------------
+$("scan-btn").addEventListener("click", scan);
+$("fda-open").addEventListener("click", async () => {
+  try { await api("POST", "/api/open-privacy-settings"); }
+  catch (e) { info("Couldn't open System Settings", e.message); }
+});
+$("trash-btn").addEventListener("click", askTrash);
+$("clear-btn").addEventListener("click", () => { state.selected.clear(); if (state.results) renderAll(); else updateSelection(); });
+$("confirm-no").addEventListener("click", () => $("confirm").close());
+$("confirm-yes").addEventListener("click", doTrash);
+$("done-ok").addEventListener("click", () => $("done").close());
+$("d-all").addEventListener("change", () => {
+  const c = visibleGroups().find((g) => g.key === state.active);
+  if (!c) return;
+  for (const it of c.items) toggle(it, $("d-all").checked);
+  renderAll();
+});
+$("d-sort").addEventListener("change", (ev) => { state.sort[state.active] = ev.target.value; renderDetail(); });
+$("select-safe").addEventListener("click", () => { for (const it of safeItems()) toggle(it, true); renderAll(); });
+loadSummary();
+</script>
+</body>
+</html>
