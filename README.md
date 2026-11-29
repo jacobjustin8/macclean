@@ -15,7 +15,7 @@ deletes anything permanently, and nothing ever leaves your Mac.
 
 ## Install the Mac app
 
-1. Download `macclean-…-mac.zip` from the [latest release](../../releases/latest).
+1. Download `macclean-…-mac.zip` from the [latest release](https://github.com/jacobjustin8/macclean/releases/latest).
 2. Double-click the zip, then drag **macclean** into **Applications**.
 3. **First launch (one time):** macclean isn't signed with a paid Apple Developer account, so
    macOS stops it the first time. Open it once, click **Done**, then go to
@@ -36,7 +36,7 @@ missing, macclean tells you; install it by running `xcode-select --install` in T
 No app needed — just Python 3 (see above):
 
 ```bash
-git clone <this repository's URL> macclean   # or "Download ZIP" on GitHub and unzip
+git clone https://github.com/jacobjustin8/macclean.git   # or "Download ZIP" on GitHub and unzip
 cd macclean
 python3 macclean.py
 ```
